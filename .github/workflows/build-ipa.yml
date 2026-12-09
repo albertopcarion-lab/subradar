@@ -43,6 +43,8 @@ jobs:
         run: |
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/SubRadar.app Payload/SubRadar.app
+          test -f Payload/SubRadar.app/WebApp/index.html || { echo "::error::WebApp/index.html missing from SubRadar.app"; ls -R Payload; exit 1; }
+          test -f Payload/SubRadar.app/Assets.car || { echo "::error::Assets.car (app icon) missing from SubRadar.app"; exit 1; }
           zip -r -9 SubRadar.ipa Payload
           ls -lh SubRadar.ipa
 
