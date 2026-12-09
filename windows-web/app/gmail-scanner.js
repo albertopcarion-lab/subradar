@@ -6,15 +6,45 @@
   const CURRENCY_SYMBOL_MAP = {
     'HK$': 'HKD',
     'MOP$': 'MOP',
+    'MOP': 'MOP',
     'US$': 'USD',
     'CA$': 'CAD',
+    'C$': 'CAD',
     'A$': 'AUD',
-    '$': 'USD',
+    'AU$': 'AUD',
+    'NT$': 'TWD',
+    'S$': 'SGD',
+    'CN¥': 'CNY',
+    'RMB': 'CNY',
+    'RM': 'MYR',
     '€': 'EUR',
     '£': 'GBP',
     '¥': 'JPY',
-    '₹': 'INR'
+    '￥': 'JPY',
+    '₹': 'INR',
+    '₩': 'KRW',
+    '฿': 'THB',
+    '₱': 'PHP',
+    '澳門元': 'MOP',
+    '澳门元': 'MOP',
+    '澳門幣': 'MOP',
+    '澳门币': 'MOP',
+    '葡幣': 'MOP',
+    '港幣': 'HKD',
+    '港币': 'HKD',
+    '港元': 'HKD',
+    '人民幣': 'CNY',
+    '人民币': 'CNY',
+    '新台幣': 'TWD'
   };
+
+  const CURRENCY_CODES = ['HKD', 'MOP', 'USD', 'EUR', 'GBP', 'CAD', 'AUD', 'JPY', 'INR', 'CNY', 'TWD', 'SGD', 'KRW', 'MYR', 'THB', 'PHP'];
+  // Longest tokens first so "MOP$" wins over "$", "HK$" over "$", etc.
+  const SYMBOL_TOKENS = Object.keys(CURRENCY_SYMBOL_MAP)
+    .concat(['$'])
+    .sort((a, b) => b.length - a.length)
+    .map((t) => t.replace(/[$.*+?^(){}|[\]\\]/g, '\\$&'));
+  const NUM_PATTERN = '(\\d{1,3}(?:[,\u00a0 ]\\d{3})+(?:\\.\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)';
 
   const KNOWN_SERVICES = [
     { match: /icloud/i, name: 'iCloud+', category: 'cloud', color: '#277bb5', serviceUrl: 'https://www.icloud.com/', manageUrl: 'https://apps.apple.com/account/subscriptions' },
@@ -86,23 +116,49 @@
     return d;
   }
 
+  // Sender domains of well-known subscription services (searched directly so they are never missed)
+  const KNOWN_SENDER_DOMAINS = [
+    'netflix.com', 'spotify.com', 'disneyplus.com', 'hulu.com', 'max.com', 'hbomax.com', 'crunchyroll.com',
+    'youtube.com', 'openai.com', 'anthropic.com', 'github.com', 'notion.so', 'figma.com', 'dropbox.com',
+    'adobe.com', 'microsoft.com', 'amazon.com', 'audible.com', 'duolingo.com', 'headspace.com', 'calm.com',
+    'strava.com', 'onepeloton.com', 'patreon.com', 'pixiv.net', 'fanbox.cc', 'fantia.jp', 'ko-fi.com',
+    'nintendo.com', 'nintendo.net', 'playstation.com', 'sony.com', 'nordvpn.com', 'proton.me', '1password.com',
+    'nytimes.com', 'substack.com', 'linkedin.com', 'bilibili.com', 'readwise.io', 'canva.com', 'grammarly.com',
+    'paramountplus.com', 'peacocktv.com', 'viu.com', 'iq.com', 'kkbox.com', 'mytvsuper.com', 'tvb.com'
+  ];
+
   function buildGmailQueries(monthsBack) {
     const range = monthsBack >= 24 ? '2y' : monthsBack >= 12 ? '1y' : '6m';
     return [
       {
         id: 'apple',
         label: 'Apple App Store & Services',
-        q: `from:(email.apple.com OR apple.com) ("receipt" OR "subscription" OR "renews" OR "free trial" OR "iCloud+" OR "Apple One" OR "App Store") newer_than:${range}`
+        budget: 140,
+        q: `from:(email.apple.com OR apple.com OR itunes.com) newer_than:${range}`
+      },
+      {
+        id: 'known',
+        label: 'Netflix, Spotify & other known services',
+        budget: 140,
+        q: `from:(${KNOWN_SENDER_DOMAINS.join(' OR ')}) -category:promotions newer_than:${range}`
       },
       {
         id: 'google_play',
         label: 'Google Play Store',
-        q: `from:(googleplay-noreply@google.com OR payments-noreply@google.com) ("Order Receipt" OR "subscription" OR "renews" OR "Google Play" OR "GPA.") newer_than:${range}`
+        budget: 60,
+        q: `from:(googleplay-noreply@google.com OR payments-noreply@google.com) newer_than:${range}`
       },
       {
         id: 'general',
         label: 'Direct & Billing Receipts',
-        q: `("subscription" OR "auto-renew" OR "recurring" OR "membership" OR "free trial" OR "your plan") ("receipt" OR "invoice" OR "billed" OR "charged" OR "renews" OR "next billing" OR "canceled" OR "cancelled") -category:promotions -category:social newer_than:${range}`
+        budget: 120,
+        q: `("subscription" OR "auto-renew" OR "recurring" OR "membership" OR "free trial" OR "your plan" OR "payment") ("receipt" OR "invoice" OR "billed" OR "charged" OR "renews" OR "next billing" OR "canceled" OR "cancelled" OR "payment") -category:promotions -category:social newer_than:${range}`
+      },
+      {
+        id: 'chinese',
+        label: '中文收據 (Chinese receipts)',
+        budget: 60,
+        q: `(訂閱 OR 订阅 OR 續訂 OR 续订 OR 會籍 OR 会员 OR 會員 OR 收據 OR 收据 OR 帳單 OR 账单) -category:promotions -category:social newer_than:${range}`
       }
     ];
   }
@@ -142,44 +198,70 @@
     return { canonicalName: serviceName, category: 'others', color: '#5a6d7a' };
   }
 
+  function parseAmount(raw) {
+    let v = String(raw).replace(/[\u00a0 ]/g, '');
+    if (/^\d+,\d{1,2}$/.test(v)) v = v.replace(',', '.'); // European decimal comma (9,99)
+    else v = v.replace(/,/g, ''); // thousands separators (1,234.00)
+    return parseFloat(v);
+  }
+
+  /* Which currency a bare "$" means, judged from the rest of the email */
+  function inferBareDollar(text) {
+    if (/\bMOP\b|MOP\$|澳門|澳门|macau|macao/i.test(text)) return 'MOP';
+    if (/\bHKD\b|HK\$|港幣|港币|港元|hong\s*kong/i.test(text)) return 'HKD';
+    if (/\bTWD\b|NT\$|台幣|taiwan/i.test(text)) return 'TWD';
+    if (/\bSGD\b|S\$|singapore/i.test(text)) return 'SGD';
+    if (/\bCAD\b|CA\$|canada/i.test(text)) return 'CAD';
+    if (/\bAUD\b|A\$|australia/i.test(text)) return 'AUD';
+    return 'USD';
+  }
+
   function extractMoney(text) {
     if (!text) return null;
-    // Match symbol-prefixed amounts like HK$68.00, MOP$78.00, $15.49, US$9.99, CA$11.99, €9,99, £4.99, ₹199
-    const symbolRegex = /(HK\$|MOP\$|CA\$|A\$|US\$|[$€£¥₹])\s?(\d{1,6}(?:[.,]\d{2})?)/g;
-    // Match code-suffixed or prefixed amounts like HKD 68.00, MOP 78.00, USD 20.00, or 19.99 USD
-    const codeRegex = /\b(HKD|MOP|USD|EUR|GBP|CAD|AUD|JPY|INR)\s?(\d{1,6}(?:[.,]\d{2})?)\b|\b(\d{1,6}(?:[.,]\d{2})?)\s?(HKD|MOP|USD|EUR|GBP|CAD|AUD|JPY|INR)\b/gi;
+    const bareDollar = inferBareDollar(text);
+    const symbolRegex = new RegExp(`(${SYMBOL_TOKENS.join('|')})[ \\t]?${NUM_PATTERN}`, 'g');
+    const codeRegex = new RegExp(`\\b(${CURRENCY_CODES.join('|')})[ \\t]?\\$?[ \\t]?${NUM_PATTERN}|${NUM_PATTERN}[ \\t]?(${CURRENCY_CODES.join('|')}|澳門元|澳门元|港幣|港元|港币|元)(?![A-Za-z$])`, 'gi');
 
     const candidates = [];
     let m;
     while ((m = symbolRegex.exec(text)) !== null) {
-      const currency = CURRENCY_SYMBOL_MAP[m[1]] || 'USD';
-      const val = parseFloat(m[2].replace(',', '.'));
-      if (!Number.isNaN(val) && val > 0 && val < 50000) {
+      const currency = m[1] === '$' ? bareDollar : CURRENCY_SYMBOL_MAP[m[1]] || bareDollar;
+      const val = parseAmount(m[2]);
+      if (!Number.isNaN(val) && val > 0 && val < 1000000) {
         candidates.push({ amount: val, currency, index: m.index });
       }
     }
     while ((m = codeRegex.exec(text)) !== null) {
-      const code = (m[1] || m[4] || 'USD').toUpperCase();
-      const rawNum = m[2] || m[3];
-      const val = parseFloat(rawNum.replace(',', '.'));
-      if (!Number.isNaN(val) && val > 0 && val < 50000) {
+      let code = (m[1] || m[4] || '').toUpperCase();
+      if (CURRENCY_SYMBOL_MAP[m[4]]) code = CURRENCY_SYMBOL_MAP[m[4]];
+      else if (m[4] === '元') code = bareDollar === 'USD' ? 'CNY' : bareDollar;
+      if (!code) continue;
+      const val = parseAmount(m[2] || m[3]);
+      if (!Number.isNaN(val) && val > 0 && val < 1000000) {
         candidates.push({ amount: val, currency: code, index: m.index });
       }
     }
     if (candidates.length === 0) return null;
+    candidates.sort((a, b) => a.index - b.index);
 
     // Prioritize amounts near strong billing keywords
-    const priorityKeywords = /(total|amount\s*paid|amount\s*charged|renewal\s*price|renews\s*(?:at|for)|price|billed|charged|then|plan)/i;
+    const priorityKeywords = /(total|amount\s*paid|amount\s*charged|renewal\s*price|renews\s*(?:at|for)|price|billed|charged|payment|then|plan|\/\s*mo|\/\s*month|\/\s*year|monthly|yearly|總計|总计|合計|合计|金額|金额|價格|价格|每月|每年|月費|月费|年費|年费|扣款|付款)/i;
     for (const c of candidates) {
-      const context = text.slice(Math.max(0, c.index - 45), c.index + 25);
+      const context = text.slice(Math.max(0, c.index - 45), c.index + 35);
       if (priorityKeywords.test(context)) return { amount: c.amount, currency: c.currency };
     }
     return { amount: candidates[0].amount, currency: candidates[0].currency };
   }
 
+  /* Money that appears closest after a given position (used to pair a service name with its price) */
+  function moneyNear(text, startIndex, span) {
+    const slice = text.slice(startIndex, startIndex + (span || 260));
+    return extractMoney(slice);
+  }
+
   function detectCycle(text) {
     if (!text) return null;
-    if (/\b(annual|annually|yearly|per\s*year|\/\s*yr\b|\/\s*year|every\s*year|1\s*year|12\s*months)\b/i.test(text)) {
+    if (/\b(annual|annually|yearly|per\s*year|\/\s*yr\b|\/\s*year|every\s*year|1\s*year|12\s*months)\b/i.test(text) || /(每年|年費|年费|年度|\/\s*年|1\s*年)/.test(text)) {
       return 'yearly';
     }
     if (/\b(quarterly|every\s*3\s*months|3\s*months|\/\s*quarter)\b/i.test(text)) {
@@ -188,7 +270,7 @@
     if (/\b(weekly|per\s*week|\/\s*wk\b|\/\s*week|every\s*week|7\s*days)\b/i.test(text)) {
       return 'weekly';
     }
-    if (/\b(monthly|per\s*month|\/\s*mo\b|\/\s*month|every\s*month|1\s*month)\b/i.test(text)) {
+    if (/\b(monthly|per\s*month|\/\s*mo\b|\/\s*month|every\s*month|1\s*month)\b/i.test(text) || /(每月|月費|月费|按月|\/\s*月|1\s*個月|1\s*个月)/.test(text)) {
       return 'monthly';
     }
     return null;
@@ -211,11 +293,17 @@
         }
       }
     }
+    // Chinese: 續訂日期：2027年1月9日 / 下次扣款日期 2027年1月9日
+    const zh = text.match(/(?:續訂|续订|續期|续期|下次(?:扣款|付款|收費|收费|計費|计费)|到期|試用期結束|试用期结束)[^0-9]{0,12}(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日/);
+    if (zh) {
+      return toISODate(new Date(Number(zh[1]), Number(zh[2]) - 1, Number(zh[3])));
+    }
     return null;
   }
 
   function isCancellationEmail(subject, body) {
     const text = `${subject}\n${body}`;
+    if (/(已取消|取消了您的|訂閱已取消|订阅已取消|將不會續訂|将不会续订|不會自動續訂|不会自动续订)/.test(text)) return true;
     return /\b(subscription\s+(?:has\s+been\s+|is\s+)?cancel(?:ed|led)|cancel(?:ed|led)\s+your\s+subscription|will\s+not\s+(?:auto-?)?renew|we'?re\s+sorry\s+to\s+see\s+you\s+go|membership\s+(?:has\s+been\s+)?cancel(?:ed|led)|auto-?renewal\s+(?:is\s+)?(?:off|turned\s+off))\b/i.test(
       text
     );
@@ -223,7 +311,13 @@
 
   function isTrialEmail(subject, body) {
     const text = `${subject}\n${body}`;
-    return /\b(free\s+trial|trial\s+ends|trial\s+period|day\s+trial|introductory\s+offer)\b/i.test(text);
+    return /\b(free\s+trial|trial\s+ends|trial\s+period|day\s+trial|introductory\s+offer)\b/i.test(text) || /(免費試用|免费试用|試用期|试用期)/.test(text);
+  }
+
+  function normalizeName(name) {
+    return String(name || '')
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, '');
   }
 
   function cleanServiceName(raw) {
@@ -236,6 +330,38 @@
       .replace(/^[-–—:|]+/g, '')
       .replace(/\s{2,}/g, ' ')
       .trim();
+  }
+
+  function knownServiceFromSender(fromHeader) {
+    const from = (fromHeader || '').toLowerCase();
+    if (!from) return null;
+    for (const ks of KNOWN_SERVICES) {
+      if (ks.match.test(from)) return ks;
+    }
+    return null;
+  }
+
+  /* Find every known service mentioned in an email and pair it with the closest following price */
+  function scanKnownServices(text, { exclude } = {}) {
+    const found = [];
+    for (const ks of KNOWN_SERVICES) {
+      if (ks.name === 'Adult Membership') continue;
+      if (exclude && exclude.test(ks.name)) continue;
+      const re = new RegExp(ks.match.source, ks.match.flags.includes('g') ? ks.match.flags : ks.match.flags + 'g');
+      let m;
+      while ((m = re.exec(text)) !== null) {
+        const money = moneyNear(text, m.index, 260);
+        found.push({ ks, index: m.index, money, window: text.slice(m.index, m.index + 260) });
+        if (money) break;
+      }
+    }
+    // Keep the best hit (one with a price) per service
+    const best = new Map();
+    for (const f of found) {
+      const prev = best.get(f.ks.name);
+      if (!prev || (!prev.money && f.money)) best.set(f.ks.name, f);
+    }
+    return Array.from(best.values());
   }
 
   /* 1. Apple App Store & Apple Services Parser */
@@ -253,14 +379,50 @@
     const explicitRenewal = extractExplicitRenewalDate(text);
 
     // Pattern A: Multi-line Apple receipt items where a line contains an item and price or next line has Renews/Monthly/Yearly
-    const ignoreLine = /^(your\s+receipt|apple\s+id|billed\s+to|order\s+id|document\s+no|date|subtotal|tax|total|report\s+a\s+problem|manage\s+your\s+subscriptions|apple\s+inc|privacy\s+policy|terms\s+of\s+sale|app\s+store|subscriptions?)$/i;
+    const ignoreLine = /^(your\s+receipt|receipt|apple\s+id|apple\s+account|billed\s+to|order\s+id|document\s+no|date|subtotal|tax|total|report\s+a\s+problem|manage\s+your\s+subscriptions|apple\s+inc|apple\s+services|privacy\s+policy|terms\s+of\s+sale|app\s+store|subscriptions?|individual|family|student|personal|standard|basic|premium|plus|pro|voice|monthly|yearly|annual|收據|收据|總計|总计|小計|小计|稅項|税项|帳單寄送至|账单寄送至|訂單編號|订单编号|日期|個人|个人|家庭|學生|学生|標準|标准|基本|高級|高级|方案|計劃|计划)$/i;
+    const tierLine = /^(?:individual|family|student|personal|standard|basic|premium|plus|pro|voice|個人|个人|家庭|學生|学生|標準|标准|基本|高級|高级)(?:\s*(?:plan|tier|membership|方案|計劃|计划|會員|会员))?(?:\s*[（(].*[）)])?$/i;
+
+    // Pass 1: known Apple / third-party services billed through Apple (Apple Music, Netflix via App Store, etc.)
+    const flatText = lines.join('\n');
+    for (const hit of scanKnownServices(flatText, { exclude: /^(iCloud\+|AppleCare\+)$/ })) {
+      if (!hit.money && !canceled) continue;
+      const cycle = detectCycle(hit.window) || detectCycle(text) || 'monthly';
+      results.push({
+        name: hit.ks.name,
+        price: hit.money ? hit.money.amount : 0,
+        currency: hit.money ? hit.money.currency : 'USD',
+        cycle,
+        nextDate: extractExplicitRenewalDate(hit.window) || explicitRenewal || toISODate(addCycleDate(emailDate, cycle)),
+        category: hit.ks.category,
+        color: hit.ks.color,
+        source: 'apple',
+        isTrial: trial,
+        canceled,
+        emailDate: toISODate(emailDate),
+        subject: email.subject
+      });
+    }
+    // iCloud+ only when it is actually the billed item (avoid matching "iCloud" footer links)
+    const icloudHit = flatText.match(/iCloud\+[^\n]{0,40}(?:\n[^\n]*){0,4}/);
+    if (icloudHit) {
+      const money = extractMoney(icloudHit[0]);
+      if (money) {
+        const cycle = detectCycle(icloudHit[0]) || 'monthly';
+        results.push({
+          name: 'iCloud+', price: money.amount, currency: money.currency, cycle,
+          nextDate: extractExplicitRenewalDate(icloudHit[0]) || explicitRenewal || toISODate(addCycleDate(emailDate, cycle)),
+          category: 'cloud', color: '#277bb5', source: 'apple', isTrial: trial, canceled,
+          emailDate: toISODate(emailDate), subject: email.subject
+        });
+      }
+    }
 
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
-      if (ignoreLine.test(line)) continue;
+      if (ignoreLine.test(line) || tierLine.test(line)) continue;
 
-      const windowText = [lines[i], lines[i + 1] || '', lines[i + 2] || ''].join(' ');
-      const hasSubSignal = /(renews|monthly|yearly|annual|weekly|subscription|icloud\+|apple\s+(?:one|music|tv|arcade|fitness|news)|free\s+trial)/i.test(
+      const windowText = [lines[i], lines[i + 1] || '', lines[i + 2] || '', lines[i + 3] || ''].join(' ');
+      const hasSubSignal = /(renews|monthly|yearly|annual|weekly|subscription|icloud\+|apple\s+(?:one|music|tv|arcade|fitness|news)|free\s+trial|續訂|续订|每月|每年|訂閱|订阅|試用|试用)/i.test(
         windowText
       );
       if (!hasSubSignal) continue;
@@ -295,9 +457,9 @@
       // Case 2: Standalone title line followed within 2 lines by "Renews ..." or price
       const lineHasMoney = extractMoney(line);
       if (!lineHasMoney && line.length >= 2 && line.length <= 52 && !/^(renews|billed|renewal|price|plan|starts|trial|in-app|annual|monthly|yearly|weekly|quarterly|manage)/i.test(line)) {
-        const nextTwo = `${lines[i + 1] || ''} ${lines[i + 2] || ''}`;
+        const nextTwo = `${lines[i + 1] || ''} ${lines[i + 2] || ''} ${lines[i + 3] || ''} ${lines[i + 4] || ''}`;
         const nextMoney = extractMoney(nextTwo);
-        const nextSubHint = /(renews|monthly|yearly|annual|weekly|subscription|trial)/i.test(nextTwo);
+        const nextSubHint = /(renews|monthly|yearly|annual|weekly|subscription|trial|續訂|续订|每月|每年|訂閱|订阅|試用|试用)/i.test(nextTwo);
         if (nextMoney && nextSubHint) {
           const candidateName = cleanServiceName(line);
           if (candidateName.length >= 2 && !ignoreLine.test(candidateName)) {
@@ -356,10 +518,10 @@
       }
     }
 
-    // Deduplicate items extracted from the same Apple email
+    // Deduplicate items extracted from the same Apple email (first = most specific match wins)
     const seen = new Set();
     return results.filter((r) => {
-      const key = r.name.toLowerCase();
+      const key = normalizeName(r.name);
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
@@ -436,11 +598,15 @@
   /* 3. General SaaS / Stripe / PayPal / Direct Subscription Email Parser */
   function parseGeneralEmail(email) {
     const text = `${email.subject}\n${email.body}`;
+    const senderService = knownServiceFromSender(email.from);
     const hasSubSignal =
-      /(subscription|auto-?renew|recurring|membership|your\s+plan|monthly\s+plan|annual\s+plan|yearly\s+plan|free\s+trial|next\s+billing|renews\s+on|automatic\s+payment)/i.test(
+      /(subscription|auto-?renew|recurring|membership|your\s+plan|monthly\s+plan|annual\s+plan|yearly\s+plan|free\s+trial|next\s+billing|renews\s+on|automatic\s+payment|訂閱|订阅|續訂|续订|會籍|會員|会员|自動續|自动续|月費|月费|年費|年费)/i.test(
         text
       );
-    if (!hasSubSignal) return [];
+    const hasBillingSignal = /(payment|receipt|invoice|bill\b|billing|charged|paid|付款|帳單|账单|收據|收据|扣款|發票|发票)/i.test(text);
+    if (!hasSubSignal && !(senderService && hasBillingSignal)) return [];
+    // Known-service marketing mail (new shows, playlists…) carries no billing info – skip it
+    if (senderService && !hasBillingSignal && !isCancellationEmail(email.subject, email.body) && !extractMoney(text)) return [];
 
     const emailDate = email.date ? new Date(email.date) : new Date();
     const canceled = isCancellationEmail(email.subject, email.body);
@@ -457,6 +623,9 @@
     } else if (stripeMerchant && stripeMerchant[1]) {
       name = cleanServiceName(stripeMerchant[1]);
     }
+
+    // Sender is a known service (e.g. info@account.netflix.com) – most reliable signal
+    if (!name && senderService) name = senderService.name;
 
     // Match known services in subject/from/body
     if (!name) {
@@ -485,7 +654,7 @@
     if (!name || name.length < 2) return [];
 
     const money = extractMoney(text);
-    if (!money && !canceled) return [];
+    if (!money && !canceled && !senderService) return [];
 
     const cycle = detectCycle(text) || 'monthly';
     const renewalDate = extractExplicitRenewalDate(text) || toISODate(addCycleDate(emailDate, cycle));
@@ -694,7 +863,14 @@
         ...item,
         emailMessageId: email.id || '',
         cancelUrl: extracted.cancelUrl || (resolved.hasDirectCancel ? resolved.cancelUrl : ''),
-        serviceUrl: (resolved.hasDirectService ? resolved.serviceUrl : '') || extracted.senderWebsite || ''
+        serviceUrl: (resolved.hasDirectService ? resolved.serviceUrl : '') || extracted.senderWebsite || '',
+        emailPreview: {
+          from: email.from || '',
+          subject: email.subject || '',
+          date: email.date || item.emailDate || '',
+          body: String(email.body || '').slice(0, 12000),
+          htmlBody: String(email.htmlBody || '').slice(0, 60000)
+        }
       };
     });
   }
@@ -704,7 +880,7 @@
     const groups = new Map();
 
     for (const item of rawItems) {
-      const normKey = item.name.toLowerCase().replace(/[^a-z0-9]+/g, '');
+      const normKey = normalizeName(item.name);
       if (!normKey) continue;
       if (!groups.has(normKey)) groups.set(normKey, []);
       groups.get(normKey).push(item);
@@ -715,6 +891,7 @@
       items.sort((a, b) => new Date(b.emailDate) - new Date(a.emailDate));
       const latest = items[0];
       const latestPriced = items.find((x) => x.price > 0) || latest;
+      // Prefer a price from a receipt over a price-less notice when reporting the subscription
       const withCancel = items.find((x) => x.cancelUrl) || latest;
       const withService = items.find((x) => x.serviceUrl) || latest;
 
@@ -739,7 +916,7 @@
             : 'Direct Email';
 
       merged.push({
-        id: 'scan-' + latest.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-' + Math.random().toString(36).slice(2, 6),
+        id: 'scan-' + (normalizeName(latest.name) || 'item') + '-' + Math.random().toString(36).slice(2, 6),
         name: latestPriced.name,
         price: latestPriced.price,
         currency: latestPriced.currency || 'USD',
@@ -757,6 +934,7 @@
         cancelUrl: withCancel.cancelUrl || '',
         serviceUrl: withService.serviceUrl || '',
         sampleSubject: latest.subject || '',
+        emailPreview: latestPriced.emailPreview || latest.emailPreview || null,
         selected: !isCanceled && latestPriced.price > 0
       });
     }
@@ -785,7 +963,7 @@
     return html
       .replace(/<style[\s\S]*?<\/style>/gi, ' ')
       .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-      .replace(/<(?:br|\/p|\/div|\/tr|\/li|\/h[1-6])[^>]*>/gi, '\n')
+      .replace(/<(?:br|\/p|\/div|\/tr|\/td|\/th|\/li|\/h[1-6])[^>]*>/gi, '\n')
       .replace(/<[^>]+>/g, ' ')
       .replace(/&nbsp;/gi, ' ')
       .replace(/&amp;/gi, '&')
@@ -793,7 +971,12 @@
       .replace(/&gt;/gi, '>')
       .replace(/&#39;/gi, "'")
       .replace(/&quot;/gi, '"')
+      .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+      .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
+      .replace(/\u00a0/g, ' ')
+      .replace(/[\u200b-\u200d\ufeff]/g, '')
       .replace(/[ \t]{2,}/g, ' ')
+      .replace(/\n[ \t]+/g, '\n')
       .replace(/\n{3,}/g, '\n\n')
       .trim();
   }
@@ -818,6 +1001,11 @@
     walk(payload);
     const trimmedHtml = html.trim();
     const trimmedPlain = plain.trim();
+    // Use whichever representation carries more content (Apple/Netflix plain parts are often stubs)
+    if (trimmedHtml) {
+      const fromHtml = stripHtml(trimmedHtml);
+      if (!trimmedPlain || fromHtml.length > trimmedPlain.length * 1.3) return { text: fromHtml, html: trimmedHtml };
+    }
     if (trimmedPlain) return { text: trimmedPlain, html: trimmedHtml };
     if (trimmedHtml) return { text: stripHtml(trimmedHtml), html: trimmedHtml };
     if (payload.body && payload.body.data) {
@@ -896,7 +1084,7 @@
     return res.json();
   }
 
-  async function scanGmailInbox({ accessToken, monthsBack = 12, maxMessages = 180, onProgress = () => {} }) {
+  async function scanGmailInbox({ accessToken, monthsBack = 12, maxMessages = 520, onProgress = () => {} }) {
     const queries = buildGmailQueries(monthsBack);
     const idSet = new Set();
 
@@ -906,16 +1094,30 @@
 
       let pageToken = '';
       let pages = 0;
+      let addedForQuery = 0;
+      const budget = qObj.budget || 100;
       do {
-        const params = new URLSearchParams({ q: qObj.q, maxResults: '60' });
+        const params = new URLSearchParams({ q: qObj.q, maxResults: '100' });
         if (pageToken) params.set('pageToken', pageToken);
-        const data = await gmailFetch(accessToken, `messages?${params.toString()}`);
+        let data;
+        try {
+          data = await gmailFetch(accessToken, `messages?${params.toString()}`);
+        } catch (err) {
+          if (i === 0) throw err; // surface auth / network problems
+          break;
+        }
         if (Array.isArray(data.messages)) {
-          data.messages.forEach((m) => idSet.add(m.id));
+          for (const m of data.messages) {
+            if (addedForQuery >= budget || idSet.size >= maxMessages) break;
+            if (!idSet.has(m.id)) {
+              idSet.add(m.id);
+              addedForQuery++;
+            }
+          }
         }
         pageToken = data.nextPageToken || '';
         pages++;
-      } while (pageToken && pages < 3 && idSet.size < maxMessages);
+      } while (pageToken && pages < 4 && addedForQuery < budget && idSet.size < maxMessages);
     }
 
     const ids = Array.from(idSet).slice(0, maxMessages);

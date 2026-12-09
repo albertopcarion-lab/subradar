@@ -1565,3 +1565,99 @@ button {
     align-items: center;
   }
 }
+
+.charged-price {
+  display: block;
+  margin-top: 1px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--text-muted);
+}
+
+.scan-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.scan-row-actions .scan-cat-select {
+  margin-top: 0;
+}
+
+.scan-preview-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt, rgba(127, 127, 127, 0.08));
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.scan-preview-btn:active {
+  transform: scale(0.98);
+}
+
+.email-preview-sheet {
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.email-preview-meta {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-alt, rgba(127, 127, 127, 0.08));
+  border: 1px solid var(--border);
+  margin-bottom: 10px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+  word-break: break-word;
+}
+
+.email-preview-meta .ep-subject {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin-bottom: 4px;
+}
+
+.email-preview-body-wrap {
+  flex: 1 1 auto;
+  min-height: 240px;
+  max-height: 55vh;
+  overflow: auto;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: #ffffff;
+}
+
+.email-preview-frame {
+  width: 100%;
+  height: 52vh;
+  min-height: 260px;
+  border: 0;
+  display: block;
+  background: #ffffff;
+}
+
+.email-preview-text {
+  margin: 0;
+  padding: 14px;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: #182026;
+  background: #ffffff;
+}
+

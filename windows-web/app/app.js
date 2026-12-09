@@ -57,8 +57,83 @@
     CAD: 'CA$',
     AUD: 'A$',
     JPY: '¥',
-    INR: '₹'
+    INR: '₹',
+    CNY: 'CN¥',
+    TWD: 'NT$',
+    SGD: 'S$',
+    KRW: '₩',
+    MYR: 'RM',
+    THB: '฿',
+    PHP: '₱'
   };
+
+  /* Exchange rates (units per 1 USD). Live rates are fetched and cached; these are offline fallbacks. */
+  const FX_FALLBACK = {
+    USD: 1, HKD: 7.78, MOP: 8.01, EUR: 0.92, GBP: 0.79, CAD: 1.38, AUD: 1.52, JPY: 150,
+    INR: 84, CNY: 7.2, TWD: 32, SGD: 1.34, KRW: 1380, MYR: 4.4, THB: 34, PHP: 57
+  };
+  const FX_CACHE_KEY = 'subradar-fx-v1';
+  const FX_MAX_AGE_MS = 12 * 60 * 60 * 1000;
+  let fxRates = { ...FX_FALLBACK };
+  let fxUpdatedAt = 0;
+  try {
+    const cachedFx = JSON.parse(localStorage.getItem(FX_CACHE_KEY) || 'null');
+    if (cachedFx && cachedFx.rates) {
+      fxRates = { ...FX_FALLBACK, ...cachedFx.rates };
+      fxUpdatedAt = Number(cachedFx.updatedAt) || 0;
+    }
+  } catch {
+    /* ignore corrupt cache */
+  }
+
+  async function refreshFxRates(force) {
+    if (!force && Date.now() - fxUpdatedAt < FX_MAX_AGE_MS) return false;
+    try {
+      const res = await fetch('https://open.er-api.com/v6/latest/USD', { cache: 'no-store' });
+      if (!res.ok) return false;
+      const data = await res.json();
+      if (!data || data.result !== 'success' || !data.rates) return false;
+      const picked = {};
+      Object.keys(CURRENCIES).forEach((code) => {
+        if (Number(data.rates[code]) > 0) picked[code] = Number(data.rates[code]);
+      });
+      fxRates = { ...FX_FALLBACK, ...picked };
+      fxUpdatedAt = Date.now();
+      localStorage.setItem(FX_CACHE_KEY, JSON.stringify({ rates: picked, updatedAt: fxUpdatedAt }));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function convertAmount(amount, from, to) {
+    const value = Number(amount) || 0;
+    if (!from || !to || from === to) return value;
+    const a = fxRates[from];
+    const b = fxRates[to];
+    if (!a || !b) return value;
+    return (value / a) * b;
+  }
+
+  function subCurrency(sub) {
+    return sub && CURRENCIES[sub.currency] ? sub.currency : state.currency;
+  }
+
+  /* Subscription price converted into the user's display currency */
+  function displayPrice(sub) {
+    return convertAmount(Number(sub.price) || 0, subCurrency(sub), state.currency);
+  }
+
+  /* HTML price label: converted amount, plus original billed amount when it differs */
+  function chargedNote(sub) {
+    const from = subCurrency(sub);
+    if (from === state.currency) return '';
+    return `<span class="charged-price">Charged ${formatMoney(sub.price, from)}</span>`;
+  }
+
+  function formatSubPrice(sub) {
+    return `${formatMoney(displayPrice(sub), state.currency)}${chargedNote(sub)}`;
+  }
 
   const PRESETS = [
     { name: 'Spotify', price: 11.99, cycle: 'monthly', category: 'streaming', color: '#1b8a4b' },
@@ -142,7 +217,7 @@
   }
 
   function monthlyCost(sub) {
-    const p = Number(sub.price) || 0;
+    const p = displayPrice(sub);
     switch (sub.cycle) {
       case 'weekly': return (p * 52) / 12;
       case 'quarterly': return p / 3;
@@ -155,9 +230,17 @@
     return monthlyCost(sub) * 12;
   }
 
+  function fillCurrencyField(selected) {
+    const sel = document.getElementById('field-currency');
+    if (!sel) return;
+    sel.innerHTML = Object.entries(CURRENCIES)
+      .map(([code, sym]) => `<option value="${code}" ${code === selected ? 'selected' : ''}>${code} (${sym})</option>`)
+      .join('');
+  }
+
   function formatMoney(amount, currencyCode) {
     const sym = CURRENCIES[currencyCode] || '$';
-    const decimals = currencyCode === 'JPY' ? 0 : 2;
+    const decimals = currencyCode === 'JPY' || currencyCode === 'KRW' ? 0 : 2;
     return `${sym}${Number(amount).toFixed(decimals)}`;
   }
 
@@ -322,6 +405,9 @@
   }
 
   let state = loadState();
+  state.subscriptions.forEach((sub) => {
+    if (!CURRENCIES[sub.currency]) sub.currency = state.currency;
+  });
   if (typeof state.googleClientId !== 'string') state.googleClientId = '';
 
   const ui = {
@@ -413,7 +499,7 @@
             const day = d.getDate();
             if (!map[day]) map[day] = [];
             map[day].push(sub);
-            monthTotal += Number(sub.price) || 0;
+            monthTotal += displayPrice(sub);
           }
           d = addCycle(d, sub.cycle);
           fwdGuard++;
@@ -563,7 +649,7 @@
           <div class="section-header" style="margin-bottom: 10px;">
             <h2 class="section-title">Due in next 7 days</h2>
             <span class="section-meta tabular">${formatMoney(
-              upcoming.reduce((s, x) => s + Number(x.sub.price), 0),
+              upcoming.reduce((s, x) => s + displayPrice(x.sub), 0),
               state.currency
             )} due</span>
           </div>
@@ -579,7 +665,7 @@
                   <span style="font-size: 11.5px; color: var(--text-muted);">${formatShortDate(next)}</span>
                 </div>
                 <div class="upcoming-name">${escapeHtml(sub.name)}</div>
-                <div class="upcoming-price tabular">${formatMoney(sub.price, state.currency)} · ${sub.cycle}</div>
+                <div class="upcoming-price tabular">${formatMoney(displayPrice(sub), state.currency)} · ${sub.cycle}${chargedNote(sub)}</div>
               </button>
             `
               )
@@ -672,7 +758,7 @@
                       </div>
                     </div>
                     <div class="sub-right">
-                      <div class="sub-price tabular">${formatMoney(sub.price, sub.currency || state.currency)}</div>
+                      <div class="sub-price tabular">${formatSubPrice(sub)}</div>
                       <div class="sub-cycle tabular">${cycleShort}</div>
                     </div>
                   </button>
@@ -772,7 +858,7 @@
                   <div class="sub-meta">${(CATEGORIES[sub.category] || CATEGORIES.others).label} · ${sub.cycle}</div>
                 </div>
                 <div class="sub-right">
-                  <div class="sub-price tabular">${formatMoney(sub.price, state.currency)}</div>
+                  <div class="sub-price tabular">${formatSubPrice(sub)}</div>
                 </div>
               </button>
             `
@@ -804,7 +890,7 @@
                   <div class="sub-meta">${sub.isTrial ? 'Trial ends · ' : ''}${sub.cycle}</div>
                 </div>
                 <div class="sub-right">
-                  <div class="sub-price tabular">${formatMoney(sub.price, state.currency)}</div>
+                  <div class="sub-price tabular">${formatSubPrice(sub)}</div>
                 </div>
               </button>
             `
@@ -864,7 +950,7 @@
                 .map((sub) => {
                   const mo = monthlyCost(sub);
                   const uses = Number(sub.usesThisMonth) || 0;
-                  const cpu = uses > 0 ? `${formatMoney(mo / uses, sub.currency || state.currency)} / use` : 'No uses logged';
+                  const cpu = uses > 0 ? `${formatMoney(mo / uses, state.currency)} / use` : 'No uses logged';
                   const meta = usageMeta[sub.usage] || usageMeta.weekly;
                   const links = getSubLinks(sub);
 
@@ -877,7 +963,7 @@
                           </div>
                           <div style="min-width:0;">
                             <div class="sub-name">${escapeHtml(sub.name)}</div>
-                            <div class="sub-meta tabular">${formatMoney(mo, sub.currency || state.currency)}/mo · ${uses} use${uses === 1 ? '' : 's'} (${cpu})</div>
+                            <div class="sub-meta tabular">${formatMoney(mo, state.currency)}/mo · ${uses} use${uses === 1 ? '' : 's'} (${cpu})</div>
                           </div>
                         </div>
                         <span class="usage-badge ${meta.cls}">${meta.label}</span>
@@ -1018,7 +1104,7 @@
     active.forEach((sub) => {
       const next = nextUpcomingDate(sub.nextDate, sub.cycle);
       const ymd = toISODate(next).replace(/-/g, '');
-      const summary = `${sub.isTrial ? 'Trial Ends: ' : 'Renewal: '}${sub.name} (${formatMoney(sub.price, state.currency)})`;
+      const summary = `${sub.isTrial ? 'Trial Ends: ' : 'Renewal: '}${sub.name} (${formatMoney(displayPrice(sub), state.currency)})`;
       const desc = `Category: ${(CATEGORIES[sub.category] || CATEGORIES.others).label}${sub.notes ? ' — ' + sub.notes : ''}`;
 
       lines.push(
@@ -1107,6 +1193,7 @@
       document.getElementById('field-id').value = sub.id;
       document.getElementById('field-name').value = sub.name;
       document.getElementById('field-price').value = sub.price;
+      fillCurrencyField(subCurrency(sub));
       document.getElementById('field-cycle').value = sub.cycle;
       document.getElementById('field-date').value = toISODate(nextUpcomingDate(sub.nextDate, sub.cycle));
       document.getElementById('field-category').value = normalizeCategoryKey(sub.category);
@@ -1122,6 +1209,7 @@
       quickActions.hidden = true;
       editActionsRow.hidden = true;
       form.reset();
+      fillCurrencyField(state.currency);
       document.getElementById('field-id').value = '';
       document.getElementById('field-date').value = toISODate(addDays(todayDate(), 7));
       document.getElementById('field-category').value = 'others';
@@ -1138,10 +1226,65 @@
     backdrop.classList.remove('open');
   }
 
+  /* In-app Email Preview Popup */
+  const emailPreviewBackdrop = document.getElementById('email-preview-backdrop');
+  const emailPreviewMeta = document.getElementById('email-preview-meta');
+  const emailPreviewFrame = document.getElementById('email-preview-frame');
+  const emailPreviewText = document.getElementById('email-preview-text');
+
+  function openEmailPreview(item) {
+    if (!emailPreviewBackdrop || !item || !item.emailPreview) return;
+    const ep = item.emailPreview;
+    const titleEl = document.getElementById('email-preview-title');
+    if (titleEl) titleEl.textContent = item.name || 'Email Preview';
+
+    const metaParts = [];
+    if (ep.subject) metaParts.push(`<div class="ep-subject">${escapeHtml(ep.subject)}</div>`);
+    if (ep.from) metaParts.push(`<div><strong>From:</strong> ${escapeHtml(ep.from)}</div>`);
+    if (ep.date) metaParts.push(`<div><strong>Date:</strong> ${escapeHtml(ep.date)}</div>`);
+    emailPreviewMeta.innerHTML = metaParts.join('') || '<div>Email preview</div>';
+
+    if (ep.htmlBody && /<[a-z][\s\S]*>/i.test(ep.htmlBody)) {
+      emailPreviewFrame.hidden = false;
+      emailPreviewText.hidden = true;
+      emailPreviewFrame.srcdoc = `<base target="_blank">${ep.htmlBody}`;
+    } else {
+      emailPreviewFrame.hidden = true;
+      emailPreviewFrame.removeAttribute('srcdoc');
+      emailPreviewText.hidden = false;
+      emailPreviewText.textContent = ep.body || '(No email body available)';
+    }
+
+    emailPreviewBackdrop.setAttribute('aria-hidden', 'false');
+    emailPreviewBackdrop.classList.add('open');
+  }
+
+  function closeEmailPreview() {
+    if (!emailPreviewBackdrop) return;
+    emailPreviewBackdrop.classList.remove('open');
+    emailPreviewBackdrop.setAttribute('aria-hidden', 'true');
+    if (emailPreviewFrame) emailPreviewFrame.removeAttribute('srcdoc');
+  }
+
+  if (emailPreviewBackdrop) {
+    const closePreviewX = document.getElementById('close-email-preview-btn');
+    const closePreviewDone = document.getElementById('email-preview-done-btn');
+    if (closePreviewX) closePreviewX.addEventListener('click', closeEmailPreview);
+    if (closePreviewDone) closePreviewDone.addEventListener('click', closeEmailPreview);
+    emailPreviewBackdrop.addEventListener('click', (e) => {
+      if (e.target === emailPreviewBackdrop) closeEmailPreview();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && emailPreviewBackdrop.classList.contains('open')) {
+        closeEmailPreview();
+      }
+    });
+  }
+
   /* Gmail & Receipt Scan View */
   function isAlreadyTracked(name) {
-    const norm = name.toLowerCase().replace(/[^a-z0-9]+/g, '');
-    return state.subscriptions.some((s) => s.name.toLowerCase().replace(/[^a-z0-9]+/g, '') === norm);
+    const norm = name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+    return state.subscriptions.some((s) => s.name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '') === norm);
   }
 
   function renderScan() {
@@ -1280,17 +1423,24 @@
                         <div class="sub-meta">
                           ${item.emailCount} email${item.emailCount === 1 ? '' : 's'} · Next ${formatShortDate(parseISODate(item.nextDate))}
                         </div>
-                        <select class="scan-cat-select" data-scan-cat="${idx}" aria-label="Category for ${escapeHtml(item.name)}">
-                          ${Object.entries(CATEGORIES)
-                            .map(
-                              ([k, info]) =>
-                                `<option value="${k}" ${currentCat === k ? 'selected' : ''}>${info.label}</option>`
-                            )
-                            .join('')}
-                        </select>
+                        <div class="scan-row-actions">
+                          <select class="scan-cat-select" data-scan-cat="${idx}" aria-label="Category for ${escapeHtml(item.name)}">
+                            ${Object.entries(CATEGORIES)
+                              .map(
+                                ([k, info]) =>
+                                  `<option value="${k}" ${currentCat === k ? 'selected' : ''}>${info.label}</option>`
+                              )
+                              .join('')}
+                          </select>
+                          ${
+                            item.emailPreview
+                              ? `<button class="scan-preview-btn" type="button" data-scan-preview="${idx}" aria-label="Preview email for ${escapeHtml(item.name)}">View Email</button>`
+                              : ''
+                          }
+                        </div>
                       </div>
                       <div class="sub-right">
-                        <div class="sub-price tabular">${formatMoney(item.price, item.currency)}</div>
+                        <div class="sub-price tabular">${formatSubPrice(item)}</div>
                         <div class="sub-cycle">${item.cycle}</div>
                       </div>
                     </div>
@@ -1453,9 +1603,9 @@
     let updated = 0;
 
     for (const item of chosen) {
-      const norm = item.name.toLowerCase().replace(/[^a-z0-9]+/g, '');
+      const norm = item.name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
       const existingIdx = state.subscriptions.findIndex(
-        (s) => s.name.toLowerCase().replace(/[^a-z0-9]+/g, '') === norm
+        (s) => s.name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '') === norm
       );
       const catKey = normalizeCategoryKey(item.category);
 
@@ -1628,6 +1778,17 @@
       });
     });
 
+    main.querySelectorAll('[data-scan-preview]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const idx = Number(btn.dataset.scanPreview);
+        if (ui.scanResults && ui.scanResults[idx]) {
+          openEmailPreview(ui.scanResults[idx]);
+        }
+      });
+    });
+
     main.querySelectorAll('[data-open-url]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -1769,10 +1930,13 @@
     const currencySelect = main.querySelector('#setting-currency');
     if (currencySelect) {
       currencySelect.addEventListener('change', (e) => {
+        const prevCurrency = state.currency;
         state.currency = e.target.value;
+        state.monthlyBudget = Math.round(convertAmount(state.monthlyBudget, prevCurrency, state.currency));
         saveState();
         render();
-        showToast(`Currency set to ${state.currency}`);
+        showToast(`Prices converted to ${state.currency}`);
+        refreshFxRates(false).then((updated) => updated && render());
       });
     }
 
@@ -1870,6 +2034,8 @@
     e.preventDefault();
     const name = document.getElementById('field-name').value.trim();
     const price = parseFloat(document.getElementById('field-price').value);
+    const currencyField = document.getElementById('field-currency');
+    const currency = currencyField && CURRENCIES[currencyField.value] ? currencyField.value : state.currency;
     const cycle = document.getElementById('field-cycle').value;
     const nextDate = document.getElementById('field-date').value;
     const category = normalizeCategoryKey(document.getElementById('field-category').value);
@@ -1903,6 +2069,7 @@
           ...state.subscriptions[idx],
           name,
           price,
+          currency,
           cycle,
           nextDate,
           category,
@@ -1920,6 +2087,7 @@
         id: 'sub-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
         name,
         price,
+        currency,
         cycle,
         nextDate,
         category,
@@ -1973,6 +2141,9 @@
         state.subscriptions = parsed.subscriptions;
         if (parsed.currency && CURRENCIES[parsed.currency]) state.currency = parsed.currency;
         if (typeof parsed.monthlyBudget === 'number') state.monthlyBudget = parsed.monthlyBudget;
+        state.subscriptions.forEach((sub) => {
+          if (!CURRENCIES[sub.currency]) sub.currency = state.currency;
+        });
         state.isSample = false;
         saveState();
         ui.tab = 'radar';
@@ -1998,4 +2169,5 @@
   renderPresets();
   applyTheme();
   render();
+  refreshFxRates(false).then((updated) => updated && render());
 })();
