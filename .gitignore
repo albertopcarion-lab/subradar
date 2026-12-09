@@ -1,0 +1,6 @@
+*.zip
+.DS_Store
+ios-ipa/build/
+ios-ipa/Payload/
+ios-ipa/*.xcodeproj/
+ios-ipa/*.ipa

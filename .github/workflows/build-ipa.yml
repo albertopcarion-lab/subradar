@@ -1,0 +1,73 @@
+name: Build SubRadar iOS IPA & Windows Bundle
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ios-ipa
+        run: xcodegen generate
+
+      - name: Build unsigned ARM64 iOS app
+        working-directory: ios-ipa
+        run: |
+          xcodebuild \
+            -project SubRadar.xcodeproj \
+            -scheme SubRadar \
+            -configuration Release \
+            -sdk iphoneos \
+            -arch arm64 \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package SubRadar.ipa for LiveContainer
+        working-directory: ios-ipa
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/SubRadar.app Payload/SubRadar.app
+          zip -r -9 SubRadar.ipa Payload
+          ls -lh SubRadar.ipa
+
+      - name: Package subradar-windows.zip
+        run: |
+          cd windows-web
+          zip -r -9 ../subradar-windows.zip .
+          ls -lh ../subradar-windows.zip
+
+      - name: Upload SubRadar.ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SubRadar-iOS-IPA
+          path: ios-ipa/SubRadar.ipa
+          retention-days: 90
+
+      - name: Publish Release with SubRadar.ipa and subradar-windows.zip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="latest"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" ios-ipa/SubRadar.ipa subradar-windows.zip --clobber
+          else
+            gh release create "$TAG" ios-ipa/SubRadar.ipa subradar-windows.zip \
+              --title "SubRadar Latest Build (iOS IPA + Windows Web App)" \
+              --notes "Download **SubRadar.ipa** directly on iPhone to install via **LiveContainer**, or download **subradar-windows.zip** on Windows and double-click \`Start-SubRadar.bat\`."
+          fi

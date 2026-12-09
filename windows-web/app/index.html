@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>SubRadar — Subscription Tracker</title>
+  <meta name="description" content="Track recurring subscriptions, upcoming renewal dates, monthly spend, and cost-per-use value." />
+
+  <!-- iOS PWA Metadata -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="SubRadar" />
+  <meta name="theme-color" content="#0F5B6B" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#0E1215" media="(prefers-color-scheme: dark)" />
+  <meta name="format-detection" content="telephone=no" />
+
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="app-header">
+      <div class="brand-group">
+        <img src="./icons/icon-192.png" alt="SubRadar icon" class="brand-icon" width="30" height="30" />
+        <h1 class="brand-title">SubRadar</h1>
+      </div>
+      <div class="header-actions">
+        <button id="theme-toggle-btn" class="icon-btn" type="button" aria-label="Toggle color theme" title="Toggle theme">
+          <svg id="theme-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+        <button id="open-add-btn" class="add-btn-header" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </svg>
+          <span>Add</span>
+        </button>
+      </div>
+    </header>
+
+    <main id="app-main" class="app-main" aria-live="polite"></main>
+
+    <nav class="tab-bar" aria-label="Primary navigation">
+      <button class="tab-btn active" data-tab="radar" type="button" aria-current="page">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9"></circle>
+          <circle cx="12" cy="12" r="4.5"></circle>
+          <path d="M12 12l6.36-6.36"></path>
+        </svg>
+        <span>Radar</span>
+      </button>
+      <button class="tab-btn" data-tab="scan" type="button">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="2" y="4" width="20" height="16" rx="2"></rect>
+          <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path>
+        </svg>
+        <span>Scan</span>
+      </button>
+      <button class="tab-btn" data-tab="calendar" type="button">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="18" rx="2"></rect>
+          <line x1="16" y1="2" x2="16" y2="6"></line>
+          <line x1="8" y1="2" x2="8" y2="6"></line>
+          <line x1="3" y1="10" x2="21" y2="10"></line>
+        </svg>
+        <span>Calendar</span>
+      </button>
+      <button class="tab-btn" data-tab="audit" type="button">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 20V10"></path>
+          <path d="M18 20V4"></path>
+          <path d="M6 20v-4"></path>
+        </svg>
+        <span>Value</span>
+      </button>
+      <button class="tab-btn" data-tab="settings" type="button">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+        </svg>
+        <span>Settings</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Add / Edit Subscription Sheet -->
+  <div id="sub-sheet-backdrop" class="sheet-backdrop" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+    <div class="sheet">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-header">
+        <h2 id="sheet-title" class="sheet-title">New Subscription</h2>
+        <button id="close-sheet-btn" class="icon-btn" type="button" aria-label="Close">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div id="preset-strip" class="preset-strip" aria-label="Quick-add presets"></div>
+
+      <div id="sheet-quick-actions" class="quick-action-bar" hidden>
+        <button id="qa-cancel-btn" class="qa-btn danger" type="button">Unsubscribe</button>
+        <button id="qa-service-btn" class="qa-btn accent" type="button">Open Site</button>
+        <button id="qa-email-btn" class="qa-btn" type="button">Open Email</button>
+      </div>
+
+      <form id="sub-form" class="form-grid" novalidate>
+        <input type="hidden" id="field-id" />
+
+        <div class="field full">
+          <label for="field-name">Service Name</label>
+          <input id="field-name" type="text" placeholder="e.g. Spotify, iCloud+, Pixiv, Gym" required maxlength="48" />
+        </div>
+
+        <div class="field">
+          <label for="field-price">Price</label>
+          <input id="field-price" type="number" step="0.01" min="0" placeholder="9.99" required />
+        </div>
+
+        <div class="field">
+          <label for="field-cycle">Billing Cycle</label>
+          <select id="field-cycle">
+            <option value="monthly">Monthly</option>
+            <option value="yearly">Yearly</option>
+            <option value="quarterly">Quarterly</option>
+            <option value="weekly">Weekly</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="field-date">Next Renewal</label>
+          <input id="field-date" type="date" required />
+        </div>
+
+        <div class="field">
+          <label for="field-category">Category</label>
+          <select id="field-category">
+            <option value="cloud">Cloud Services</option>
+            <option value="streaming">Streaming</option>
+            <option value="productivity">Productivity</option>
+            <option value="creators">Creators &amp; Fan Clubs</option>
+            <option value="fitness">Fitness</option>
+            <option value="news">News &amp; Reading</option>
+            <option value="nsfw">NSFW / 18+</option>
+            <option value="others">Others</option>
+          </select>
+        </div>
+
+        <div class="field full">
+          <label for="field-usage">How often do you use it?</label>
+          <select id="field-usage">
+            <option value="daily">Daily — Essential</option>
+            <option value="weekly">Weekly — Regular</option>
+            <option value="rarely">Rarely — Worth reviewing</option>
+            <option value="unused">Almost never — Candidate to cut</option>
+          </select>
+        </div>
+
+        <div class="field full">
+          <div class="toggle-row">
+            <span>Free trial (remind before it charges)</span>
+            <button id="field-trial-switch" class="switch" type="button" role="switch" aria-checked="false" aria-label="Free trial toggle"></button>
+          </div>
+        </div>
+
+        <div class="field full">
+          <label for="field-cancel-url">Unsubscribe / Manage URL (auto-detected or custom)</label>
+          <input id="field-cancel-url" type="url" placeholder="https://www.pixiv.net/premium/cancel" maxlength="400" />
+        </div>
+
+        <div class="field full">
+          <label for="field-service-url">Service Website URL (auto-detected or custom)</label>
+          <input id="field-service-url" type="url" placeholder="https://www.pixiv.net/" maxlength="300" />
+        </div>
+
+        <div class="field full">
+          <label for="field-notes">Notes (optional)</label>
+          <input id="field-notes" type="text" placeholder="Shared plan or account email" maxlength="160" />
+        </div>
+
+        <div class="field full sheet-footer">
+          <button id="save-sub-btn" class="btn-block btn-primary" type="submit">Save Subscription</button>
+          <div id="edit-actions-row" class="sheet-footer-row" hidden>
+            <button id="pause-sub-btn" class="btn-block btn-secondary" type="button">Pause</button>
+            <button id="delete-sub-btn" class="btn-block btn-danger" type="button">Delete</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <input id="import-file-input" type="file" accept="application/json,.json" hidden />
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="./gmail-scanner.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
